@@ -1,5 +1,6 @@
+import { pluginDirectories } from "../scripts/plugin-dirs.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -62,6 +63,11 @@ const { migrations } = JSON.parse(readFileSync(bundlePath, "utf8"));
 const db = new Database(":memory:");
 db.pragma("foreign_keys = OFF");
 for (const migration of migrations) for (const statement of migration.statements) db.exec(statement);
+// Tables a plugin creates in a numbered file of its own (Booking's `bookings`, outside email accounts) exist once its migrations ran.
+for (const [, directory] of [...pluginDirectories(root)].sort()) {
+	const folder = join(directory, "migrations", "sqlite");
+	if (existsSync(folder)) for (const file of readdirSync(folder).filter((entry) => entry.endsWith(".sql") && !entry.startsWith("0000_")).sort()) for (const statement of readFileSync(join(folder, file), "utf8").split("--> statement-breakpoint")) db.exec(statement);
+}
 after(() => db.close());
 
 /** A minimal D1Database facade over the migrated in-memory database. */

@@ -25,6 +25,7 @@ export function ImportJobs({ refreshKey }: { refreshKey: number }) {
 	const [resuming, setResuming] = useState<string | null>(null);
 	const [password, setPassword] = useState("");
 	const [resumeError, setResumeError] = useState<string | null>(null);
+	const [removeError, setRemoveError] = useState<string | null>(null);
 	const previous = useRef<Map<string, ImportJobSummary["status"]>>(new Map());
 
 	const load = useCallback(() => fetchImportJobs()
@@ -57,8 +58,11 @@ export function ImportJobs({ refreshKey }: { refreshKey: number }) {
 	}, [hasActive, load]);
 
 	async function onRemove(job: ImportJobSummary) {
+		setRemoveError(null);
 		try {
 			await removeImportJob(job.id);
+		} catch (error) {
+			setRemoveError(error instanceof Error ? error.message : null);
 		} finally {
 			await load();
 		}
@@ -93,12 +97,13 @@ export function ImportJobs({ refreshKey }: { refreshKey: number }) {
 					{t("importJobs.running")}
 				</p>
 			)}
-			<ul className="space-y-3">
+			{removeError && <p role="alert" className="text-sm text-red-700">{removeError}</p>}
+			<ul className="divide-y divide-line-subtle border-b border-line-subtle">
 				{jobs.map((job) => {
 					const percent = getImportJobPercent(job);
 					const active = isImportJobActive(job);
 					return (
-						<li key={job.id} className="space-y-3 rounded-2xl bg-white p-4">
+						<li key={job.id} className="space-y-3 py-4">
 							<div className="flex items-start justify-between gap-3">
 								<div className="min-w-0">
 									<p className="truncate text-sm font-medium text-neutral-900">{job.label}</p>

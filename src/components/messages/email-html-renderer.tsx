@@ -3,7 +3,7 @@
 import { useLanguage } from "@/components/language-provider";
 import { useEffect, useRef, useState } from "react";
 import { prepareReaderEmailHtml } from "@/lib/remote-images/reader";
-import { collapseQuotedEmailHtml } from "@/app/(dashboard)/inbox/[messageId]/quote-collapse-utils";
+import { collapseQuotedEmailHtml } from "@/lib/email/reader/quote-collapse-utils";
 
 const BASE_STYLE = `
 :host { display:block; min-width:0; isolation:isolate; contain:paint; }
@@ -78,13 +78,13 @@ export function EmailHtmlRenderer({ html, className, dense = false, preserveLead
 		return () => root.removeEventListener("click", navigate);
 	}, [html, allowRemote, preserveLeadingQuote, quoteToggleLabel]);
 	return <div className={`min-w-0 max-w-full ${className ?? ""}`}>
-		{hasRemote && <div className="mb-2 flex justify-end">
+		{hasRemote && !allowRemote && <div className="mb-2 flex justify-end">
 			<button type="button" aria-pressed={allowRemote} className="rounded px-2 py-1 text-xs text-blue-600 hover:bg-blue-50"
 				onClick={() => {
 					if (!allowRemote) onAllowRemote?.();
 					setChoice({ source: html, allow: !allowRemote });
 				}}>
-				{allowRemote ? null : t("message.allowRemote")}
+				{t("message.allowRemote")}
 			</button>
 		</div>}
 		<div className={`max-w-full overflow-x-auto${dense ? " mf-dense" : ""}`} ref={host} />

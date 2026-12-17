@@ -10,6 +10,8 @@ import type { LoadingTransitionProps } from "./loading-transition-types";
 
 const MINIMUM_LOADING_TIME = 600;
 const COMPLETION_TIME = 220;
+// Loads often start in waves, so they must stay finished this long before the splash fills the bar.
+const SETTLE_TIME = 200;
 const MAXIMUM_DATA_WAIT = 10_000;
 const SPLASH_ICON = "/icon-192.png";
 let hasShownInitialLoadingTransition = false;
@@ -78,7 +80,8 @@ export function LoadingTransition({ children, ready }: LoadingTransitionProps) {
 	useEffect(() => {
 		if (canComplete) return;
 		const timer = window.setInterval(() => {
-			setProgress((current) => Math.min(92, current + Math.max(1, (92 - current) * 0.08)));
+			// A fast rush to about 80%, then a slow creep toward 99% while data is still loading. Never moves backwards.
+			setProgress((current) => current >= 99 ? current : current + Math.max((85 - current) * 0.2, (99 - current) * 0.005));
 		}, 90);
 		return () => window.clearInterval(timer);
 	}, [canComplete]);
@@ -98,7 +101,7 @@ export function LoadingTransition({ children, ready }: LoadingTransitionProps) {
 	useEffect(() => {
 		if (!canComplete) return;
 		const remaining = showInitialLoader
-			? Math.max(0, MINIMUM_LOADING_TIME - (Date.now() - startedAt))
+			? Math.max(SETTLE_TIME, MINIMUM_LOADING_TIME - (Date.now() - startedAt))
 			: 0;
 		const completeTimer = window.setTimeout(() => setProgress(100), remaining);
 		const revealTimer = window.setTimeout(() => {
@@ -126,6 +129,7 @@ export function LoadingTransition({ children, ready }: LoadingTransitionProps) {
 				{!ready && !showInitialLoader && <div aria-hidden="true"><RouteSkeleton /></div>}
 				{ready && (
 					<div
+						data-content-hidden={contentVisible ? undefined : ""}
 						className={`min-h-dvh transition-opacity duration-300 ${contentVisible ? "opacity-100" : "opacity-0"}`}
 					>
 						{children}
