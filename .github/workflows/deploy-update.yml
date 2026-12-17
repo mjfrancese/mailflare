@@ -2,6 +2,11 @@ name: Dashboard Update
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Release tag or full commit SHA to install. Empty installs the latest release.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      UPDATE_SOURCE_REPOSITORY: hieunc229/mailflare
+      UPDATE_SOURCE_REPOSITORY: coworkinc/mailflare
 
     steps:
       - name: Check update token
@@ -36,50 +41,73 @@ jobs:
           token: ${{ secrets.MAILFLARE_UPDATE_TOKEN }}
 
       - name: Replace repository with upstream source
+        env:
+          TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "mailflare-update"
           git config user.email "mailflare-update@users.noreply.github.com"
 
           # These two installation-owned files are the trusted updater and
-          # generic Cloudflare config overlay. Preserve their exact bytes.
+          # Cloudflare config overlay. Preserve their exact bytes.
           preserved_dir="$(mktemp -d)"
           trap 'rm -rf "$preserved_dir"' EXIT
           mkdir -p "$preserved_dir/.github/workflows" "$preserved_dir/.github/installation"
           cp .github/workflows/deploy-update.yml "$preserved_dir/.github/workflows/deploy-update.yml"
           cp .github/installation/prepare-deploy.mjs "$preserved_dir/.github/installation/prepare-deploy.mjs"
+          # The plugin list is the installation's own once it exists; keep it.
+          if git cat-file -e "HEAD:mailflare.config.json" 2>/dev/null; then
+            git show "HEAD:mailflare.config.json" > "$preserved_dir/mailflare.config.json"
+          fi
 
           upstream_url="https://github.com/${UPDATE_SOURCE_REPOSITORY}.git"
           git remote add upstream "${upstream_url}"
           git fetch --no-tags upstream
-          upstream_branch="$(git remote show upstream | sed -n 's/.*HEAD branch: //p')"
-          if [ -z "${upstream_branch}" ]; then
-            echo "::error::Could not resolve the default branch of ${UPDATE_SOURCE_REPOSITORY}."
-            exit 1
-          fi
-          upstream_ref="upstream/${upstream_branch}"
-          echo "Replacing main with ${upstream_ref}."
 
-          upstream_commit="$(git rev-parse "${upstream_ref}")"
-          echo "Upstream commit: ${upstream_commit}"
-          git read-tree --reset -u "${upstream_commit}"
-          # Refuse any upstream workflow additions or replacements. Only
-          # this installation-owned workflow may run in this repository.
-          unexpected_workflows="$(find .github/workflows -mindepth 1 -maxdepth 1 ! -name deploy-update.yml -print 2>/dev/null || true)"
-          if [ -n "${unexpected_workflows}" ]; then
-            echo "::error::Upstream introduced unexpected workflow files: ${unexpected_workflows}"
+          # Install only a published release (default: the latest) or a commit
+          # on the upstream default branch, as upstream's own updater does.
+          target="${TARGET}"
+          if [ -z "${target}" ]; then
+            target="$(gh api "repos/${UPDATE_SOURCE_REPOSITORY}/releases/latest" --jq .tag_name)"
+          fi
+          if [[ "${target}" =~ ^[0-9a-f]{40}$ ]]; then
+            upstream_branch="$(git remote show upstream | sed -n 's/.*HEAD branch: //p')"
+            git merge-base --is-ancestor "${target}" "upstream/${upstream_branch}" || { echo "::error::${target} is not on the upstream default branch."; exit 1; }
+            upstream_commit="${target}"
+          elif [[ "${target}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            gh api "repos/${UPDATE_SOURCE_REPOSITORY}/releases/tags/${target}" --silent || { echo "::error::${target} is not a release of ${UPDATE_SOURCE_REPOSITORY}."; exit 1; }
+            git fetch --no-tags upstream "refs/tags/${target}"
+            upstream_commit="$(git rev-parse "FETCH_HEAD^{commit}")"
+          else
+            echo "::error::Invalid update target."
             exit 1
           fi
+          echo "Replacing main with ${UPDATE_SOURCE_REPOSITORY} ${target} (${upstream_commit})."
+
+          git read-tree --reset -u "${upstream_commit}"
+          # Only this installation-owned workflow may run in this repository:
+          # drop upstream's own workflows (CI checks, Docker image) from the tree.
+          for workflow in .github/workflows/*; do
+            [ -e "${workflow}" ] || continue
+            [ "$(basename "${workflow}")" = deploy-update.yml ] && continue
+            echo "Dropping upstream workflow ${workflow}."
+            git rm -r -q -f "${workflow}"
+          done
 
           mkdir -p .github/workflows .github/installation
           cp "$preserved_dir/.github/workflows/deploy-update.yml" .github/workflows/deploy-update.yml
           cp "$preserved_dir/.github/installation/prepare-deploy.mjs" .github/installation/prepare-deploy.mjs
           git add -f .github/workflows/deploy-update.yml .github/installation/prepare-deploy.mjs
+          if [ -f "$preserved_dir/mailflare.config.json" ]; then
+            cp "$preserved_dir/mailflare.config.json" mailflare.config.json
+            git add mailflare.config.json
+          fi
           if git diff --cached --quiet; then
             echo "Repository is already up to date."
             exit 0
           fi
-          git commit -m "Update Mailflare from ${UPDATE_SOURCE_REPOSITORY}@${upstream_commit}"
+          git commit -m "Update Mailflare from ${UPDATE_SOURCE_REPOSITORY}@${target} (${upstream_commit})"
 
       - name: Push update
         run: |

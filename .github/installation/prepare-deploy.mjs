@@ -64,8 +64,17 @@ const expectedRateLimits = {
 	LOGIN_RATE_LIMIT: ["1001", 20, 60],
 	DEVICE_LOGIN_RATE_LIMIT: ["1003", 10, 60],
 	AGENT_RATE_LIMIT: ["1002", 120, 60],
+	// Added upstream in 0.6 for CalDAV/CardDAV; older source has only the three above.
+	DAV_RATE_LIMIT: ["1004", 600, 60],
+	DAV_WRITE_RATE_LIMIT: ["1005", 120, 60],
 };
-exactBindings(config.ratelimits, Object.keys(expectedRateLimits), "rate limit", "name");
+const rateLimitNames = Array.isArray(config.ratelimits) ? config.ratelimits.map((limit) => limit?.name) : [];
+exactBindings(
+	config.ratelimits,
+	Object.keys(expectedRateLimits).filter((name) => !name.startsWith("DAV_") || rateLimitNames.includes(name)),
+	"rate limit",
+	"name",
+);
 for (const limit of config.ratelimits) {
 	const [namespace, count, period] = expectedRateLimits[limit.name];
 	if (Object.keys(limit).length !== 3 || limit.namespace_id !== namespace ||
